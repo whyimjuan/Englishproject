@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
-:root{--navy:#060c2e;--navy2:#16236a;--aqua:#8ee6ec;--gold:#ffd23f;--red:#ff4d5e;--scale:1;--size:calc(min(7.4vw,12vh)*var(--scale))}
+:root{--navy:#060c2e;--navy2:#16236a;--aqua:#8ee6ec;--gold:#ffd23f;--red:#ff4d5e;--scale:1;--fit:1;--size:calc(min(7.4vw,12vh)*var(--scale)*var(--fit))}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--navy);color:#fff;font-family:Nunito,system-ui,sans-serif;overflow:hidden}
@@ -38,6 +38,7 @@ header{position:absolute;top:2.5vh;left:4vw;right:4vw;display:flex;align-items:c
 body.on .dot{background:var(--red);animation:pulse 1.4s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,77,94,.6)}70%{box-shadow:0 0 0 12px rgba(255,77,94,0)}100%{box-shadow:0 0 0 0 rgba(255,77,94,0)}}
 main{position:absolute;left:4vw;right:4vw;top:15vh;bottom:9vh;display:flex;flex-direction:column;justify-content:center;gap:2vh}
+main>*{flex:none}
 #history{display:flex;flex-direction:column;gap:1vh;opacity:.6;overflow:hidden;flex:none}
 .line{font-size:calc(var(--size)*.5);font-weight:700;line-height:1.15}
 .rule{height:2px;width:96px;background:var(--gold);border-radius:2px;flex:none}
@@ -168,9 +169,12 @@ body.counting .cd span{font-size:clamp(14px,2.6vh,24px)}
   <select id="mic" aria-label="Micrófono" style="max-width:220px"><option value="">Micrófono predeterminado</option></select>
   <button id="fs">Pantalla completa</button>
   <button id="wait">Pantalla de espera</button>
+  <button id="gTog" title="Usar las traducciones del guion">Guion: sí</button>
+  <button id="gPrev" class="sq" aria-label="Línea anterior del guion">◀</button><span id="gPos" style="font-weight:700;font-size:14px;min-width:64px;text-align:center;color:#cfe0f5">—</span><button id="gNext" class="sq" aria-label="Siguiente línea del guion">▶</button>
   <span id="timer"><input id="tAmt" type="number" min="1" max="120" value="10" aria-label="Duración del temporizador"><select id="tUnit" aria-label="Unidad"><option value="1">seg</option><option value="60">min</option></select><button id="tGo">Cuenta regresiva</button></span>
 </nav>
 
+<script src="guion.js"></script>
 <script>
 {
 const LANGS=[["en-US","en","Inglés","English"],["es-MX","es","Español","Spanish"],["fr-FR","fr","Francés","French"],["pt-BR","pt","Portugués","Portuguese"],["de-DE","de","Alemán","German"],["it-IT","it","Italiano","Italian"]];
@@ -181,7 +185,7 @@ from.innerHTML=opts;to.innerHTML=opts;
 const store={get(k,d){try{return localStorage.getItem(k)??d}catch{return d}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 from.value=store.get("tr_from","en-US");to.value=store.get("tr_to","es-MX");
 let size=+store.get("tr_scale",1)||1;
-const setSize=()=>{size=Math.round(Math.max(.5,Math.min(1.6,size))*10)/10;document.documentElement.style.setProperty("--scale",size);store.set("tr_scale",size)};
+const setSize=()=>{size=Math.round(Math.max(.5,Math.min(1.6,size))*10)/10;document.documentElement.style.setProperty("--scale",size);store.set("tr_scale",size);if(typeof fit==="function"&&live&&live.textContent)fit()};
 setSize();
 const lang=sel=>LANGS.find(l=>l[0]===sel.value);
 const code=sel=>lang(sel)[1];
@@ -250,6 +254,56 @@ async function openMic(){
 micSel.onchange=async()=>{store.set("tr_mic",micSel.value);if(running){await openMic();if(rec){rec.onend=null;try{rec.stop()}catch{}}startRec()}};
 listMics();
 
+/* ---------- Modo guion ---------- */
+const G=[];{let sec="";for(const x of (window.GUION||[])){if(typeof x==="string")sec=x.replace(/^#\s*/,"");else G.push({en:x[0],es:x[1],sec})}}
+const norm=t=>t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[’']/g,"").replace(/[^a-z0-9]+/g," ").trim().split(" ").filter(Boolean);
+G.forEach(x=>x.set=new Set(norm(x.en)));
+const DF=new Map();G.forEach(x=>x.set.forEach(t=>DF.set(t,(DF.get(t)||0)+1)));
+const W=t=>Math.log(1+G.length/(DF.get(t)||.5));
+let gOn=store.get("tr_guion","1")==="1",gPtr=-1,gShown=-1;
+function scoreSet(toks,set){let a=0,b=0;for(const t of toks){const w=W(t);b+=w;if(set.has(t))a+=w}return b?a/b:0}
+function matchScript(text,interim){
+  if(!gOn||!G.length)return null;
+  const toks=[...new Set(norm(text))];
+  if(toks.length<(interim?4:3))return null;
+  const lo=Math.max(0,gPtr-1),hi=Math.min(G.length-1,gPtr+8);let best=null;
+  const consider=(i,j,sc)=>{if(!best||sc>best.sc)best={i,j,sc}};
+  for(let i=lo;i<=hi;i++){
+    const d=Math.max(0,i-gPtr-1);
+    consider(i,i,scoreSet(toks,G[i].set)-.03*d);
+    if(i<hi&&toks.length>=8)consider(i,i+1,scoreSet(toks,new Set([...G[i].set,...G[i+1].set]))-.03*d-.04);
+  }
+  if(best&&best.sc>=(interim?.7:.6))return best;
+  if(toks.length>=4){best=null;
+    for(let i=0;i<G.length;i++){const sc=scoreSet(toks,G[i].set);if(sc>=.85&&(!best||sc>best.sc))best={i,j:i,sc}}
+    if(best)return best;
+  }
+  return null;
+}
+function showScript(i){
+  if(i<0||i>=G.length)return;
+  if(i!==gShown){if(prevT)addHistory(prevT);prevT=G[i].es;prevO=G[i].en;gShown=i}
+  gPtr=i;clearTimeout(interimTimer);lastInterim="";
+  orig.textContent=`“${G[i].en}”`;live.textContent=G[i].es;live.classList.remove("interim");fit();updPos();
+}
+function showMatch(m){showScript(m.i);if(m.j!==m.i)showScript(m.j)}
+function updPos(){$("gPos").textContent=gShown>=0?`${gShown+1}/${G.length}`:`—/${G.length}`;$("gPos").title=gShown>=0?G[gShown].sec:"";$("gTog").textContent=gOn?"Guion: sí":"Guion: no"}
+function stepScript(d){document.body.classList.add("started");const base=gShown>=0?gShown:gPtr;showScript(Math.max(0,Math.min(G.length-1,base+d)))}
+$("gTog").onclick=()=>{gOn=!gOn;store.set("tr_guion",gOn?"1":"0");updPos()};
+$("gPrev").onclick=()=>stepScript(-1);$("gNext").onclick=()=>stepScript(1);
+updPos();
+
+/* ajusta la letra para que el texto largo quepa en pantalla */
+function fit(){
+  const m=document.querySelector("main"),r=document.documentElement;let f=1;r.style.setProperty("--fit",1);
+  const gap=parseFloat(getComputedStyle(m).rowGap)||0;
+  const need=()=>{let h=0,n=0;for(const c of m.children){if(c.offsetHeight){h+=c.offsetHeight;n++}}return h+gap*Math.max(0,n-1)};
+  while(need()>m.clientHeight&&f>.4){f-=.05;r.style.setProperty("--fit",f)}
+}
+addEventListener("resize",fit);
+try{document.fonts.ready.then(fit);document.fonts.addEventListener("loadingdone",fit)}catch{}
+const fitRO=new ResizeObserver(()=>{const m=document.querySelector("main");if(live.textContent&&m.scrollHeight>m.clientHeight+2)fit()});fitRO.observe(live);
+
 /* ---------- Reconocimiento de voz ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec=null,running=false,interimTimer=null,lastInterim="",seq=0,prevO="",prevT="";
@@ -261,7 +315,7 @@ function addHistory(tr){
   const d=document.createElement("div");d.className="line";d.textContent=tr;
   hist.appendChild(d);while(hist.children.length>1)hist.firstChild.remove();
 }
-function show(o,tr,interim){orig.textContent=o?`“${o}”`:"";live.textContent=tr;live.classList.toggle("interim",!!interim)}
+function show(o,tr,interim){orig.textContent=o?`“${o}”`:"";live.textContent=tr;live.classList.toggle("interim",!!interim);fit()}
 function startRec(){
   if(!SR)return;
   rec=new SR();rec.lang=from.value;rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=3;
@@ -273,12 +327,16 @@ function startRec(){
         const txt=best(r).trim();
         if(!txt||FILLER.test(txt))continue;
         clearTimeout(interimTimer);lastInterim="";++seq;
+        const m=matchScript(txt,false);
+        if(m){showMatch(m);continue}
         const tr=await translate(txt);
         if(prevT)addHistory(prevT);
-        show(txt,tr,false);prevO=txt;prevT=tr;
+        show(txt,tr,false);prevO=txt;prevT=tr;gShown=-1;updPos();
       }else interim+=r[0].transcript;
     }
     if(interim.trim()&&!FILLER.test(interim)){
+      const m=matchScript(interim,true);
+      if(m){showMatch(m);return}
       orig.textContent=`“${interim.trim()}”`;
       lastInterim=interim;clearTimeout(interimTimer);
       interimTimer=setTimeout(async()=>{const q=lastInterim,my=seq;const tr=await translate(q);if(my===seq&&q===lastInterim)show(q.trim(),tr,true)},350);
@@ -318,10 +376,12 @@ $("swap").onclick=()=>{const a=from.value;from.value=to.value;to.value=a;restart
 $("bigger").onclick=()=>{size+=.1;setSize()};
 $("smaller").onclick=()=>{size-=.1;setSize()};
 $("toggleOrig").onclick=()=>{const h=document.body.classList.toggle("hide-orig");$("toggleOrig").textContent=h?"Mostrar original":"Ocultar original"};
-$("clear").onclick=()=>{hist.innerHTML="";orig.textContent="";live.textContent="";prevO=prevT="";if(!running)document.body.classList.remove("started")};
+$("clear").onclick=()=>{hist.innerHTML="";orig.textContent="";live.textContent="";prevO=prevT="";gShown=-1;updPos();if(!running)document.body.classList.remove("started")};
 $("fs").onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}catch{}};
 document.addEventListener("keydown",e=>{
-  if(e.target.tagName==="SELECT")return;
+  if(e.target.tagName==="SELECT"||e.target.tagName==="INPUT")return;
+  if(e.key==="ArrowRight"||e.key==="PageDown"){e.preventDefault();stepScript(1);return}
+  if(e.key==="ArrowLeft"||e.key==="PageUp"){e.preventDefault();stepScript(-1);return}
   if(e.code==="Space"){e.preventDefault();running?stop():start()}
   else if(e.key==="+"||e.key==="="){size+=.1;setSize()}
   else if(e.key==="-"){size-=.1;setSize()}
