@@ -37,13 +37,16 @@ header{position:absolute;top:2.5vh;left:4vw;right:4vw;display:flex;align-items:c
 .dot{width:12px;height:12px;border-radius:50%;background:var(--aqua)}
 body.on .dot{background:var(--red);animation:pulse 1.4s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,77,94,.6)}70%{box-shadow:0 0 0 12px rgba(255,77,94,0)}100%{box-shadow:0 0 0 0 rgba(255,77,94,0)}}
-main{position:absolute;left:4vw;right:4vw;top:15vh;bottom:9vh;display:flex;flex-direction:column;justify-content:center;gap:2vh}
+main{position:absolute;left:4vw;right:4vw;top:15vh;bottom:9vh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:2.4vh}
 main>*{flex:none}
+#history,.rule{display:none!important}
 #history{display:flex;flex-direction:column;gap:1vh;opacity:.6;overflow:hidden;flex:none}
 .line{font-size:calc(var(--size)*.5);font-weight:700;line-height:1.15}
 .rule{height:2px;width:96px;background:var(--gold);border-radius:2px;flex:none}
-#orig{font-size:calc(var(--size)*.45);font-weight:700;line-height:1.3;color:var(--aqua);min-height:1.3em}
-#live{font-size:var(--size);font-weight:800;line-height:1.08;text-wrap:balance;min-height:1.1em;color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.5)}
+#orig{order:2;font-size:calc(var(--size)*.36);font-weight:600;line-height:1.3;color:var(--aqua);max-width:32em;text-wrap:balance;opacity:.9}
+#live{order:1;font-size:var(--size);font-weight:800;line-height:1.12;text-wrap:balance;max-width:17em;min-height:1.1em;color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.45)}
+#live.in{animation:subin .28s ease-out}
+@keyframes subin{from{opacity:0;transform:translateY(.18em)}}
 #live.interim{opacity:.85}
 body.hide-orig #orig{display:none}
 
@@ -257,7 +260,32 @@ listMics();
 /* ---------- Modo guion ---------- */
 const G=[];{let sec="";for(const x of (window.GUION||[])){if(typeof x==="string")sec=x.replace(/^#\s*/,"");else G.push({en:x[0],es:x[1],sec})}}
 const norm=t=>t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[’']/g,"").replace(/[^a-z0-9]+/g," ").trim().split(" ").filter(Boolean);
-G.forEach(x=>x.set=new Set(norm(x.en)));
+const MAXC=58;
+function splitEs(es){
+  const SHORT=/^(de|del|la|el|los|las|en|y|a|al|con|su|sus|que|un|una|por|para|nuestro|nuestra|nuestros|tan|muy|se|es)$/i;
+  const parts=es.split(/(?<=[,;:])\s+/),out=[];
+  for(const p of parts){
+    if(p.length<=MAXC){out.push(p);continue}
+    const w=p.split(" "),n=Math.ceil(p.length/MAXC),target=p.length/n;let cur=[];
+    for(const word of w){
+      cur.push(word);
+      if(cur.join(" ").length>=target&&out.length<99){
+        const tail=[];while(cur.length>2&&SHORT.test(cur[cur.length-1]))tail.unshift(cur.pop());
+        out.push(cur.join(" "));cur=tail;
+      }
+    }
+    if(cur.length)out.push(cur.join(" "));
+  }
+  const m=[];for(const p of out){if(m.length&&(m[m.length-1]+" "+p).length<=MAXC)m[m.length-1]+=" "+p;else m.push(p)}
+  if(m.length>1&&m[m.length-1].length<16&&(m[m.length-2]+m[m.length-1]).length<=MAXC+14){const l=m.pop();m[m.length-1]+=" "+l}
+  return m;
+}
+G.forEach(x=>{
+  x.toks=norm(x.en);x.set=new Set(x.toks);
+  x.bi=new Map();for(let k=0;k+1<x.toks.length;k++)x.bi.set(x.toks[k]+" "+x.toks[k+1],k+1);
+  x.chunks=splitEs(x.es);
+  const tot=x.chunks.reduce((a,c)=>a+c.length,0);let acc=0;x.ends=x.chunks.map(c=>(acc+=c.length)/tot);
+});
 const DF=new Map();G.forEach(x=>x.set.forEach(t=>DF.set(t,(DF.get(t)||0)+1)));
 const W=t=>Math.log(1+G.length/(DF.get(t)||.5));
 let gOn=store.get("tr_guion","1")==="1",gPtr=-1,gShown=-1;
@@ -280,15 +308,41 @@ function matchScript(text,interim){
   }
   return null;
 }
-function showScript(i){
-  if(i<0||i>=G.length)return;
-  if(i!==gShown){if(prevT)addHistory(prevT);prevT=G[i].es;prevO=G[i].en;gShown=i}
-  gPtr=i;clearTimeout(interimTimer);lastInterim="";
-  orig.textContent=`“${G[i].en}”`;live.textContent=G[i].es;live.classList.remove("interim");fit();updPos();
+/* qué tan avanzada va la frase según las palabras reconocidas (0 a 1) */
+function progressOf(i,text){
+  const x=G[i],t=norm(text);let p=-1;
+  for(let k=0;k+1<t.length;k++){const q=x.bi.get(t[k]+" "+t[k+1]);if(q!==undefined&&q>p)p=q}
+  for(const w of t){if(W(w)>2.6){const q=x.toks.lastIndexOf(w);if(q>p&&x.toks.indexOf(w)===q)p=q}}
+  return (p+1)/x.toks.length;
 }
-function showMatch(m){showScript(m.i);if(m.j!==m.i)showScript(m.j)}
-function updPos(){$("gPos").textContent=gShown>=0?`${gShown+1}/${G.length}`:`—/${G.length}`;$("gPos").title=gShown>=0?G[gShown].sec:"";$("gTog").textContent=gOn?"Guion: sí":"Guion: no"}
-function stepScript(d){document.body.classList.add("started");const base=gShown>=0?gShown:gPtr;showScript(Math.max(0,Math.min(G.length-1,base+d)))}
+let gChunk=-1,gProg=0;
+function renderChunk(i,k){
+  const x=G[i];k=Math.max(0,Math.min(x.chunks.length-1,k));
+  if(i===gShown&&k===gChunk)return;
+  if(i!==gShown){prevT=x.es;prevO=x.en;gProg=0}
+  gShown=i;gChunk=k;gPtr=i;clearTimeout(interimTimer);lastInterim="";
+  orig.textContent=x.en;live.textContent=x.chunks[k];
+  live.classList.remove("interim","in");void live.offsetWidth;live.classList.add("in");
+  fit();updPos();
+}
+function showScript(i,text,isFinal){
+  if(i<0||i>=G.length)return;
+  const x=G[i];if(i!==gShown)gProg=0;
+  if(text)gProg=Math.max(gProg,progressOf(i,text));
+  const p=isFinal&&gProg>.85?.999:Math.max(0,gProg-.04);
+  let k=x.ends.findIndex(e=>e>p);if(k<0)k=x.chunks.length-1;
+  if(i===gShown&&k<gChunk)k=gChunk;
+  renderChunk(i,k);
+}
+function showMatch(m,text,isFinal){if(m.j!==m.i&&m.i!==gShown)showScript(m.i,"",isFinal);showScript(m.j,text,isFinal)}
+function updPos(){$("gPos").textContent=gShown>=0?`${gShown+1}/${G.length}`+(G[gShown].chunks.length>1?` ·${gChunk+1}`:""):`—/${G.length}`;$("gPos").title=gShown>=0?G[gShown].sec:"";$("gTog").textContent=gOn?"Guion: sí":"Guion: no"}
+function stepScript(d){
+  document.body.classList.add("started");
+  if(gShown<0){renderChunk(Math.max(0,Math.min(G.length-1,gPtr+(d>0?1:0))),0);return}
+  const x=G[gShown];
+  if(d>0){if(gChunk<x.chunks.length-1)renderChunk(gShown,gChunk+1);else if(gShown<G.length-1)renderChunk(gShown+1,0)}
+  else{if(gChunk>0)renderChunk(gShown,gChunk-1);else if(gShown>0){const pi=gShown-1;gShown=-2;renderChunk(pi,G[pi].chunks.length-1)}}
+}
 $("gTog").onclick=()=>{gOn=!gOn;store.set("tr_guion",gOn?"1":"0");updPos()};
 $("gPrev").onclick=()=>stepScript(-1);$("gNext").onclick=()=>stepScript(1);
 updPos();
@@ -315,7 +369,7 @@ function addHistory(tr){
   const d=document.createElement("div");d.className="line";d.textContent=tr;
   hist.appendChild(d);while(hist.children.length>1)hist.firstChild.remove();
 }
-function show(o,tr,interim){orig.textContent=o?`“${o}”`:"";live.textContent=tr;live.classList.toggle("interim",!!interim);fit()}
+function show(o,tr,interim){orig.textContent=o||"";live.textContent=tr;live.classList.toggle("interim",!!interim);fit()}
 function startRec(){
   if(!SR)return;
   rec=new SR();rec.lang=from.value;rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=3;
@@ -328,15 +382,15 @@ function startRec(){
         if(!txt||FILLER.test(txt))continue;
         clearTimeout(interimTimer);lastInterim="";++seq;
         const m=matchScript(txt,false);
-        if(m){showMatch(m);continue}
+        if(m){showMatch(m,txt,true);continue}
         const tr=await translate(txt);
         if(prevT)addHistory(prevT);
-        show(txt,tr,false);prevO=txt;prevT=tr;gShown=-1;updPos();
+        show(txt,tr,false);prevO=txt;prevT=tr;gShown=-1;gChunk=-1;updPos();live.classList.remove("in");void live.offsetWidth;live.classList.add("in");
       }else interim+=r[0].transcript;
     }
     if(interim.trim()&&!FILLER.test(interim)){
       const m=matchScript(interim,true);
-      if(m){showMatch(m);return}
+      if(m){showMatch(m,interim,false);return}
       orig.textContent=`“${interim.trim()}”`;
       lastInterim=interim;clearTimeout(interimTimer);
       interimTimer=setTimeout(async()=>{const q=lastInterim,my=seq;const tr=await translate(q);if(my===seq&&q===lastInterim)show(q.trim(),tr,true)},350);
@@ -375,8 +429,10 @@ from.onchange=restart;to.onchange=restart;
 $("swap").onclick=()=>{const a=from.value;from.value=to.value;to.value=a;restart()};
 $("bigger").onclick=()=>{size+=.1;setSize()};
 $("smaller").onclick=()=>{size-=.1;setSize()};
-$("toggleOrig").onclick=()=>{const h=document.body.classList.toggle("hide-orig");$("toggleOrig").textContent=h?"Mostrar original":"Ocultar original"};
-$("clear").onclick=()=>{hist.innerHTML="";orig.textContent="";live.textContent="";prevO=prevT="";gShown=-1;updPos();if(!running)document.body.classList.remove("started")};
+const setOrig=h=>{document.body.classList.toggle("hide-orig",h);$("toggleOrig").textContent=h?"Mostrar inglés":"Ocultar inglés";store.set("tr_orig",h?"0":"1")};
+setOrig(store.get("tr_orig","0")!=="1");
+$("toggleOrig").onclick=()=>setOrig(!document.body.classList.contains("hide-orig"));
+$("clear").onclick=()=>{hist.innerHTML="";orig.textContent="";live.textContent="";prevO=prevT="";gShown=-1;gChunk=-1;updPos();if(!running)document.body.classList.remove("started")};
 $("fs").onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}catch{}};
 document.addEventListener("keydown",e=>{
   if(e.target.tagName==="SELECT"||e.target.tagName==="INPUT")return;
