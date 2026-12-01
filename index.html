@@ -265,11 +265,12 @@ function splitEs(es){
   const SHORT=/^(de|del|la|el|los|las|en|y|a|al|con|su|sus|que|un|una|por|para|nuestro|nuestra|nuestros|tan|muy|se|es)$/i;
   const parts=es.split(/(?<=[,;:])\s+/),out=[];
   for(const p of parts){
-    if(p.length<=MAXC){out.push(p);continue}
-    const w=p.split(" "),n=Math.ceil(p.length/MAXC),target=p.length/n;let cur=[];
+    if(p.length<=MAXC+16){out.push(p);continue}
+    const w=p.split(" "),n=Math.ceil(p.length/MAXC),target=p.length/n;let cur=[],inQ=false;
     for(const word of w){
       cur.push(word);
-      if(cur.join(" ").length>=target&&out.length<99){
+      if(word.includes("«"))inQ=true;if(word.includes("»"))inQ=false;
+      if(!inQ&&cur.join(" ").length>=target&&out.length<99){
         const tail=[];while(cur.length>2&&SHORT.test(cur[cur.length-1]))tail.unshift(cur.pop());
         out.push(cur.join(" "));cur=tail;
       }
