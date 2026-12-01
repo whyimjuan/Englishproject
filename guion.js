@@ -72,7 +72,7 @@ window.GUION = [
 ["Huge energy from 5°-D!", "¡Qué energía la de 5°-D!"],
 ["Ladies and gentlemen, the Chill Fest is also a platform for individual artistic courage and technical innovation.", "Damas y caballeros, el Chill Fest también es un espacio para el valor artístico individual y la innovación técnica."],
 ["Our next performer is taking the stage solo with an urban, moody winter track featuring his very own customized music production and lyrical adaptation.", "Nuestro siguiente artista se presenta como solista con una canción invernal urbana y melancólica, con producción musical y adaptación de letra hechas por él mismo."],
-["Please welcome to the spotlight, representing 3°-A: Joshua Rodríguez Martínez with Coldest Winter!", "Recibamos bajo los reflectores, en representación de 3°-A, a ¡Joshua Rodríguez Martínez con «Coldest Winter»!"],
+["Please welcome to the spotlight, representing 3°-A: Joshua Rodríguez Martínez with Coldest Winter!", "Recibamos bajo los reflectores, en representación de 3°-A, ¡a Joshua Rodríguez Martínez con «Coldest Winter»!"],
 
 "# Acto 6 · 1°-E",
 ["Let's hear it one more time for Joshua!", "¡Otro aplauso para Joshua!"],
