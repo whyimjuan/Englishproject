@@ -9,7 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
 :root{--navy:#060c2e;--navy2:#16236a;--aqua:#8ee6ec;--gold:#ffd23f;--red:#ff4d5e;--scale:1;--size:calc(min(7.4vw,12vh)*var(--scale))}
-*{box-sizing:border-box}
+*{box-sizing:border-box}[hidden]{display:none!important}
 html,body{height:100%;margin:0}
 body{background:var(--navy);color:#fff;font-family:Nunito,system-ui,sans-serif;overflow:hidden}
 #snow,#hills{position:fixed;inset:0;pointer-events:none;z-index:0}
@@ -147,8 +147,7 @@ body.counting .cd span{font-size:clamp(14px,2.6vh,24px)}
     <span id="stxt" hidden></span>
   </header>
   <main>
-    <div id="history"></div>
-    <div class="rule"></div>
+    <div id="history" hidden></div>
     <div id="orig"></div>
     <div id="live"></div>
   </main>
@@ -261,7 +260,40 @@ function addHistory(tr){
   const d=document.createElement("div");d.className="line";d.textContent=tr;
   hist.appendChild(d);while(hist.children.length>1)hist.firstChild.remove();
 }
-function show(o,tr,interim){orig.textContent=o?`“${o}”`:"";live.textContent=tr;live.classList.toggle("interim",!!interim)}
+/* ---- Subtítulos por partes: nunca más de MAXW palabras a la vez ---- */
+const MAXW=10;
+function parts(text){
+  const w=text.trim().split(/\s+/).filter(Boolean);
+  if(w.length<=MAXW)return[w.join(" ")];
+  const g=Math.ceil(w.length/MAXW),n=Math.ceil(w.length/g),out=[];
+  for(let i=0;i<w.length;i+=n)out.push(w.slice(i,i+n).join(" "));
+  return out;
+}
+let playT=null,shownIdx=0;
+function put(o,tr,interim){
+  orig.textContent=o?`“${o}”`:"";live.textContent=tr;live.classList.toggle("interim",!!interim);
+  live.animate&&live.animate([{opacity:.4},{opacity:1}],{duration:180});
+}
+function pick(arr,i,total){return arr[Math.min(arr.length-1,Math.floor(i*arr.length/total))]}
+/* en vivo (mientras habla): se muestra la parte más reciente */
+function showInterim(o,tr){
+  clearTimeout(playT);
+  const P=parts(tr),O=parts(o),i=P.length-1;
+  if(i===shownIdx&&live.textContent===P[i])return;
+  shownIdx=i;put(pick(O,i,P.length),P[i],true);
+}
+/* frase terminada: se muestran las partes que falten, una tras otra */
+function showFinal(o,tr){
+  clearTimeout(playT);
+  const P=parts(tr),O=parts(o);
+  let i=Math.min(shownIdx,P.length-1);
+  const step=()=>{
+    put(pick(O,i,P.length),P[i],false);
+    if(i<P.length-1){const ms=Math.max(1800,P[i].split(" ").length*380);i++;playT=setTimeout(step,ms)}
+    else shownIdx=0;
+  };
+  step();
+}
 function startRec(){
   if(!SR)return;
   rec=new SR();rec.lang=from.value;rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=3;
@@ -274,14 +306,12 @@ function startRec(){
         if(!txt||FILLER.test(txt))continue;
         clearTimeout(interimTimer);lastInterim="";++seq;
         const tr=await translate(txt);
-        if(prevT)addHistory(prevT);
-        show(txt,tr,false);prevO=txt;prevT=tr;
+        showFinal(txt,tr);prevO=txt;prevT=tr;
       }else interim+=r[0].transcript;
     }
     if(interim.trim()&&!FILLER.test(interim)){
-      orig.textContent=`“${interim.trim()}”`;
       lastInterim=interim;clearTimeout(interimTimer);
-      interimTimer=setTimeout(async()=>{const q=lastInterim,my=seq;const tr=await translate(q);if(my===seq&&q===lastInterim)show(q.trim(),tr,true)},350);
+      interimTimer=setTimeout(async()=>{const q=lastInterim,my=seq;const tr=await translate(q);if(my===seq&&q===lastInterim)showInterim(q.trim(),tr)},350);
     }
   };
   rec.onerror=e=>{
@@ -318,7 +348,7 @@ $("swap").onclick=()=>{const a=from.value;from.value=to.value;to.value=a;restart
 $("bigger").onclick=()=>{size+=.1;setSize()};
 $("smaller").onclick=()=>{size-=.1;setSize()};
 $("toggleOrig").onclick=()=>{const h=document.body.classList.toggle("hide-orig");$("toggleOrig").textContent=h?"Mostrar original":"Ocultar original"};
-$("clear").onclick=()=>{hist.innerHTML="";orig.textContent="";live.textContent="";prevO=prevT="";if(!running)document.body.classList.remove("started")};
+$("clear").onclick=()=>{clearTimeout(playT);shownIdx=0;hist.innerHTML="";orig.textContent="";live.textContent="";prevO=prevT="";if(!running)document.body.classList.remove("started")};
 $("fs").onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}catch{}};
 document.addEventListener("keydown",e=>{
   if(e.target.tagName==="SELECT")return;
